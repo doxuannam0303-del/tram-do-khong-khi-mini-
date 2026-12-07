@@ -1,0 +1,84 @@
+// CODE CHẠY THỬ NGHIỆM (TEST BENCH) - KHÔNG CẦN CẢM BIẾN THẬT
+// Nạp vào ESP32 và mở Serial Monitor (115200 baud) để xem kết quả kiểm thử
+
+#include <Arduino.h>
+
+class MovingAverageFilter {
+  private:
+    float buffer[10];
+    int idx = 0, count = 0;
+    float sum = 0;
+  public:
+    float update(float val) {
+      sum -= buffer[idx];
+      buffer[idx] = val;
+      sum += val;
+      idx = (idx + 1) % 10;
+      if (count < 10) count++;
+      return sum / count;
+    }
+    void reset(float baseVal) {
+      sum = 0; count = 0; idx = 0;
+      for(int i=0; i<10; i++) update(baseVal);
+    }
+};
+
+MovingAverageFilter co2Filter;
+bool fanState = false;
+unsigned long safeTimer = 0;
+
+void runStep(int step, float rawCO2, String note) {
+  float filteredCO2 = co2Filter.update(rawCO2);
+  
+  // Logic Hysteresis: Bật > 1000 ppm, Tắt < 800 ppm (ổn định 3 chu kỳ mô phỏng)
+  if (!fanState && filteredCO2 > 1000.0) {
+    fanState = true;
+    safeTimer = 0;
+  } else if (fanState && filteredCO2 < 800.0) {
+    safeTimer++;
+    if (safeTimer >= 3) {
+      fanState = false;
+      safeTimer = 0;
+    }
+  } else if (fanState && filteredCO2 >= 800.0) {
+    safeTimer = 0;
+  }
+
+  Serial.printf("Buoc %02d | CO2 Tho: %6.1f | CO2 Sau Loc: %6.1f | Quat: %-3s | %s\n",
+                step, rawCO2, filteredCO2, fanState ? "BAT" : "TAT", note.c_str());
+  delay(400);
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  Serial.println("\n================ BAT DAU KIEM THU HE THONG ================");
+
+  // --- TEST 1: KIỂM THỬ LỌC NHIỄU ĐỘT BIẾN (SPIKE NOISE TEST) ---
+  Serial.println("\n[TEST 1] Mo phong tho truc tiep vao cam bien trong 5 giay:");
+  co2Filter.reset(650.0);
+  runStep(1, 650, "Phong binh thuong");
+  runStep(2, 1600, "Nhieu dot bien! (Tho vao cam bien)");
+  runStep(3, 1550, "Nhieu dot bien tiep tuc");
+  runStep(4, 660, "Het nhieu -> Bo loc giu muc an toan, QUAT KHONG BAT NHAM");
+
+  // --- TEST 2: KIỂM THỬ PHÒNG KÍN TÍCH TỤ & TỰ BẬT QUẠT ---
+  Serial.println("\n[TEST 2] Mo phong dong kin cua bat dieu hoa, CO2 tang dan:");
+  for (int i = 5; i <= 14; i++) {
+    float simulatedRise = 700 + (i - 4) * 65; // Tăng dần lên 1350 ppm
+    runStep(i, simulatedRise, simulatedRise > 1000 ? "Tich tu CO2 cao" : "Dang tang");
+  }
+
+  // --- TEST 3: KIỂM THỬ DẢI TRỄ CHỐNG NHẤP NHÁY & TỰ TẮT KHI SẠCH ---
+  Serial.println("\n[TEST 3] Quat hut hoat dong, kiem tra chong nhap nhay quanh nguong 1000ppm:");
+  runStep(15, 990, "Giam xuong 990ppm (<1000) -> Nho dai tre, QUAT VAN CHAY");
+  runStep(16, 1010, "Dao dong len 1010ppm -> Quat chay em, khong bi tat/bat lien tuc");
+  runStep(17, 850, "Giam xuong 850ppm -> Van chua dat nguong tat (<800)");
+  for (int i = 18; i <= 26; i++) {
+    runStep(i, 620, "Khong khi da sach (<800ppm) -> Cho on dinh de tu ngat");
+  }
+
+  Serial.println("\n================ KET THUC KIEM THU THANH CONG ================");
+}
+
+void loop() {}
