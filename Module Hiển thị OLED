@@ -1,0 +1,77 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+// Định nghĩa chân cắm trên ESP32
+const int PIN_RELAY   = 26;
+const int PIN_LED_G   = 25; // Xanh lá: Tốt
+const int PIN_LED_Y   = 33; // Vàng: Cảnh báo nhẹ
+const int PIN_LED_R   = 32; // Đỏ: Vượt ngưỡng
+const int PIN_BTN_UP  = 18; // Nút lên ▲
+const int PIN_BTN_DN  = 19; // Nút xuống ▼
+
+int currentPage = 0; // 0: Tổng quan & Cảnh báo | 1: Chi tiết chỉ số | 2: Cài đặt ngưỡng
+
+void handleButtons() {
+  if (digitalRead(PIN_BTN_UP) == LOW) {
+    currentPage = (currentPage + 1) % 3;
+    delay(200); // Chống dội phím cơ học
+  }
+  if (digitalRead(PIN_BTN_DN) == LOW) {
+    // Ví dụ ở trang 2 cho phép tăng/giảm ngưỡng CO2
+    if (currentPage == 2) {
+      CO2_ON_THRESHOLD += 50;
+      if (CO2_ON_THRESHOLD > 1400) CO2_ON_THRESHOLD = 900;
+    } else {
+      currentPage = (currentPage + 2) % 3;
+    }
+    delay(200);
+  }
+}
+
+void updateOutputs(float co2, float hum, float pm25, AirLevel level, bool isFanOn) {
+  // 1. Điều khiển Relay quạt thông gió
+  digitalWrite(PIN_RELAY, isFanOn ? HIGH : LOW);
+
+  // 2. Điều khiển đèn LED 3 màu
+  digitalWrite(PIN_LED_G, level == SAFE ? HIGH : LOW);
+  digitalWrite(PIN_LED_Y, level == WARNING ? HIGH : LOW);
+  digitalWrite(PIN_LED_R, level == DANGER ? HIGH : LOW);
+
+  // 3. Hiển thị màn hình OLED
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(WHITE);
+  display.setCursor(0, 0);
+
+  if (currentPage == 0) {
+    display.printf("CO2:%.0f | Hum:%.0f%%\n", co2, hum);
+    display.printf("PM2.5:%.1f | Quat:%s\n", pm25, isFanOn ? "ON" : "OFF");
+    display.println("---------------------");
+    if (level == DANGER) {
+      display.println("CANH BAO: O NHIEM!");
+      display.println("Dang hut khi doc...");
+    } else if (exposureSeconds > 1800) { // Tích tụ > 30 phút
+      display.println("Luu y: Phong bi lau,");
+      display.println("de gay met moi/dau dau");
+    } else {
+      display.println("Khong khi trong lanh");
+    }
+  } else if (currentPage == 1) {
+    display.println("=== CHI TIET DO ===");
+    display.printf("CO2 : %.1f ppm\n", co2);
+    display.printf("Am  : %.1f %%\n", hum);
+    display.printf("Bui : %.1f ug/m3\n", pm25);
+    display.printf("Tich tu: %lu phut\n", exposureSeconds / 60);
+  } else {
+    display.println("=== CAI DAT NGUONG ===");
+    display.printf("Bat CO2 > %.0f ppm\n", CO2_ON_THRESHOLD);
+    display.printf("Bat Am  > %.0f %%\n", HUM_ON_THRESHOLD);
+    display.println("Nhan [DN] de doi CO2");
+  }
+  display.display();
+}
