@@ -1,0 +1,33 @@
+// Bộ lọc trung bình trượt (Moving Average Filter) chống nhiễu đột biến
+class MovingAverageFilter {
+  private:
+    float* buffer;
+    int windowSize;
+    int currentIndex;
+    int sampleCount;
+    float sum;
+
+  public:
+    MovingAverageFilter(int size) {
+      windowSize = size;
+      buffer = new float[size];
+      for (int i = 0; i < size; i++) buffer[i] = 0.0;
+      currentIndex = 0;
+      sampleCount = 0;
+      sum = 0.0;
+    }
+
+    float update(float newValue) {
+      sum -= buffer[currentIndex];       // Trừ giá trị cũ nhất
+      buffer[currentIndex] = newValue;   // Ghi giá trị mới
+      sum += newValue;                   // Cộng giá trị mới
+      currentIndex = (currentIndex + 1) % windowSize;
+      if (sampleCount < windowSize) sampleCount++;
+      return sum / sampleCount;          // Trả về giá trị trung bình mượt
+    }
+};
+
+// Khởi tạo bộ lọc 10 mẫu (mỗi mẫu cách nhau 3 giây => lọc trung bình 30 giây)
+MovingAverageFilter co2Filter(10);
+MovingAverageFilter humFilter(10);
+MovingAverageFilter pm25Filter(10);
