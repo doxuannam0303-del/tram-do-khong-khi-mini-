@@ -1,0 +1,59 @@
+// Cấu hình ngưỡng mặc định (có thể chỉnh bằng nút bấm)
+float CO2_ON_THRESHOLD  = 1000.0; // ppm - Bật quạt
+float CO2_OFF_THRESHOLD = 800.0;  // ppm - Tắt quạt (Dải trễ 200 ppm)
+
+float HUM_ON_THRESHOLD  = 75.0;   // % - Bật quạt
+float HUM_OFF_THRESHOLD = 68.0;   // % - Tắt quạt
+
+float PM25_ON_THRESHOLD  = 75.0;  // ug/m3 - Bật quạt
+float PM25_OFF_THRESHOLD = 30.0;  // ug/m3 - Tắt quạt
+
+enum AirLevel { SAFE = 1, WARNING = 2, DANGER = 3 };
+
+bool fanState = false;
+unsigned long exposureSeconds = 0;     // Tổng thời gian phòng ở mức kém
+unsigned long safeStableStartTime = 0; // Đếm thời gian an toàn ổn định trước khi tắt
+
+AirLevel evaluateAirQuality(float co2, float hum, float pm25) {
+  if (co2 > CO2_ON_THRESHOLD || hum > HUM_ON_THRESHOLD || pm25 > PM25_ON_THRESHOLD) {
+    return DANGER;
+  }
+  if (co2 >= 800.0 || hum >= 70.0 || pm25 >= 35.0) {
+    return WARNING;
+  }
+  return SAFE;
+}
+
+bool updateFanControlLogic(float co2, float hum, float pm25, unsigned long deltaSeconds) {
+  AirLevel level = evaluateAirQuality(co2, hum, pm25);
+
+  // 1. Cộng dồn thời gian phơi nhiễm nếu không khí ở mức Cảnh báo hoặc Nguy hiểm
+  if (level == WARNING || level == DANGER) {
+    exposureSeconds += deltaSeconds;
+  } else {
+    exposureSeconds = 0; // Reset khi phòng thoáng
+  }
+
+  // 2. Logic BẬT quạt: Chỉ cần 1 trong 3 chỉ số chạm mức DANGER
+  if (!fanState && level == DANGER) {
+    fanState = true;
+    safeStableStartTime = 0;
+  }
+  // 3. Logic TẮT quạt (Hysteresis): Cả 3 chỉ số phải hạ dưới ngưỡng OFF và duy trì 60 giây
+  else if (fanState) {
+    bool allBelowOffThreshold = (co2 < CO2_OFF_THRESHOLD) && 
+                                (hum < HUM_OFF_THRESHOLD) && 
+                                (pm25 < PM25_OFF_THRESHOLD);
+    if (allBelowOffThreshold) {
+      if (safeStableStartTime == 0) {
+        safeStableStartTime = millis();
+      } else if (millis() - safeStableStartTime >= 60000) { // Duy trì sạch đủ 60s
+        fanState = false;
+        safeStableStartTime = 0;
+      }
+    } else {
+      safeStableStartTime = 0; // Nếu chỉ số nhích lên lại thì reset bộ đếm tắt
+    }
+  }
+  return fanState;
+}
